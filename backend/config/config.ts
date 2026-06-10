@@ -12,8 +12,18 @@ function requireEnv(name: string): string {
 
 export const config = {
   dbHost: requireEnv("DB_HOST"),
+  dbPort: parseInt(process.env.DB_PORT ?? "5432", 10),
   dbName: requireEnv("DB_NAME"),
   dbPass: requireEnv("DB_PASS"),
   dbUser: process.env.DB_USER ?? "postgres",
   port: parseInt(process.env.PORT ?? "3000", 10),
+  otpExpiryMinutes: parseInt(process.env.OTP_EXPIRY_MINUTES ?? "10", 10),
+  smtp: {
+    host: process.env.SMTP_HOST ?? "",
+    port: parseInt(process.env.SMTP_PORT ?? "587", 10),
+    secure: process.env.SMTP_SECURE === "true",
+    user: process.env.SMTP_USER ?? "",
+    pass: process.env.SMTP_PASS ?? "",
+    from: process.env.SMTP_FROM ?? "noreply@codex.app",
+  },
 };

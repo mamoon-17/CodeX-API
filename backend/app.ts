@@ -1,5 +1,6 @@
-import express, { Request, Response, NextFunction } from "express";
+import express from "express";
 import cookieParser from "cookie-parser";
+import { errorHandler } from "./middleware/errorHandler";
 import userRoutes from "./modules/user/user.routes";
 
 const app = express();
@@ -7,18 +8,16 @@ const app = express();
 app.use(express.json());
 app.use(cookieParser());
 
-// Health check
 app.get("/", (_req, res) => {
   res.status(200).send("Health Check successful!");
 });
 
-// Routes
 app.use("/users", userRoutes);
 
-// Error-handling middleware
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error(err.message);
-  res.status(500).json({ error: err.message });
+app.use((_req, res) => {
+  res.status(404).json({ error: "Not found" });
 });
+
+app.use(errorHandler);
 
 export default app;

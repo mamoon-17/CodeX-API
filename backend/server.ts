@@ -1,5 +1,4 @@
-import express from "express";
-import cookieParser from "cookie-parser";
+import "reflect-metadata";
 import { config } from "./config/config";
 import app from "./app";
 import { connectDatabase } from "./datasource";
