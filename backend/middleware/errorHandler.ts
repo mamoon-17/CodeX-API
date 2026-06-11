@@ -7,7 +7,9 @@ export function errorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
-  console.error(err);
+  if (!isHttpError(err) || err.statusCode >= 500) {
+    console.error(err);
+  }
 
   if (res.headersSent) {
     return;

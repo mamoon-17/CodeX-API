@@ -6,6 +6,7 @@ import {
   constructWebhookEvent,
   createCheckoutSession,
   getOrCreateCustomer,
+  retrieveCheckoutSession,
   retrieveSubscription,
 } from "../../services/stripe.service";
 import { AppError } from "../../types/appError.types";
@@ -17,6 +18,7 @@ import {
   AuthUser,
   CheckoutInput,
   CheckoutResult,
+  ConfirmCheckoutInput,
   PublicPlan,
   SubscriptionStatus,
   SubscriptionStatusResult,
@@ -92,6 +94,16 @@ async function findUserById(
   return ok(user);
 }
 
+function getSubscriptionPeriodEnd(
+  subscription: Stripe.Subscription,
+): Date | null {
+  const periodEnd = subscription.current_period_end;
+  if (typeof periodEnd !== "number") {
+    return null;
+  }
+  return new Date(periodEnd * 1000);
+}
+
 async function applySubscriptionToUser(
   user: User,
   subscription: Stripe.Subscription,
@@ -99,9 +111,7 @@ async function applySubscriptionToUser(
   user.stripeSubscriptionId = subscription.id;
   user.subscriptionStatus = subscription.status;
   user.stripePriceId = subscription.items.data[0]?.price.id ?? null;
-  user.subscriptionCurrentPeriodEnd = new Date(
-    subscription.current_period_end * 1000,
-  );
+  user.subscriptionCurrentPeriodEnd = getSubscriptionPeriodEnd(subscription);
 }
 
 export function listPlans(): PublicPlan[] {
@@ -174,6 +184,72 @@ export async function createCheckout(
       appError(`Failed to create checkout: ${message}`, 500, "INTERNAL_ERROR"),
     );
   }
+}
+
+export async function confirmCheckoutSession(
+  input: ConfirmCheckoutInput,
+  authUser?: AuthUser,
+): Promise<Result<SubscriptionStatusResult, AppError>> {
+  const sessionResult = await retrieveCheckoutSession(input.sessionId);
+  if (sessionResult.isErr()) {
+    return err(sessionResult.error);
+  }
+
+  const session = sessionResult.value;
+  const sessionUserId =
+    session.metadata?.userId ?? session.client_reference_id ?? null;
+
+  if (!sessionUserId) {
+    return err(
+      appError(
+        "Checkout session missing user reference",
+        400,
+        "VALIDATION_ERROR",
+      ),
+    );
+  }
+
+  if (authUser && sessionUserId !== authUser.id) {
+    return err(
+      appError(
+        "Checkout session does not belong to this user",
+        403,
+        "UNAUTHORIZED",
+      ),
+    );
+  }
+
+  if (session.status !== "complete") {
+    return err(
+      appError("Checkout session is not complete yet", 400, "VALIDATION_ERROR"),
+    );
+  }
+
+  if (
+    session.payment_status !== "paid" &&
+    session.payment_status !== "no_payment_required"
+  ) {
+    return err(
+      appError("Payment has not been completed", 400, "VALIDATION_ERROR"),
+    );
+  }
+
+  const syncResult = await handleCheckoutSessionCompleted(session);
+  if (syncResult.isErr()) {
+    return err(syncResult.error);
+  }
+
+  const repoResult = getUserRepo();
+  if (repoResult.isErr()) {
+    return err(repoResult.error);
+  }
+
+  const userResult = await findUserById(repoResult.value, sessionUserId);
+  if (userResult.isErr()) {
+    return err(userResult.error);
+  }
+
+  return ok(mapUserToStatus(userResult.value));
 }
 
 export async function getSubscriptionStatus(
@@ -261,12 +337,20 @@ async function handleCheckoutSessionCompleted(
     user.stripeCustomerId = session.customer;
   }
 
-  if (session.subscription && typeof session.subscription === "string") {
-    const subResult = await retrieveSubscription(session.subscription);
-    if (subResult.isErr()) {
-      return err(subResult.error);
+  if (session.subscription) {
+    let subscription: Stripe.Subscription;
+
+    if (typeof session.subscription === "string") {
+      const subResult = await retrieveSubscription(session.subscription);
+      if (subResult.isErr()) {
+        return err(subResult.error);
+      }
+      subscription = subResult.value;
+    } else {
+      subscription = session.subscription;
     }
-    await applySubscriptionToUser(user, subResult.value);
+
+    await applySubscriptionToUser(user, subscription);
   }
 
   await repo.save(user);

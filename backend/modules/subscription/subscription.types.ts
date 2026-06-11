@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AuthUser } from "../../types/auth.types";
-import { checkoutSchema } from "./subscription.schema";
+import { checkoutSchema, confirmSchema } from "./subscription.schema";
 
 export type { AuthUser };
 
@@ -18,6 +18,8 @@ export type PublicPlan = {
 };
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+export type ConfirmCheckoutInput = z.infer<typeof confirmSchema>;
 
 export type CheckoutResult = {
   checkoutUrl: string;

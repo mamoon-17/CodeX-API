@@ -1,4 +1,5 @@
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import { Result, ok, err } from "neverthrow";
 import { Repository } from "typeorm";
 import { config } from "../../config/config";
@@ -6,8 +7,9 @@ import { getDataSource } from "../../datasource";
 import { sendOtpEmail } from "../../services/email.service";
 import { AppError } from "../../types/appError.types";
 import { appError } from "../../utils/appError";
-import { generateAuthTokens } from "../../utils/jwt";
+import { generateAuthTokens, TokenPayload } from "../../utils/jwt";
 import { generateOtp, hashOtp, isOtpMatch } from "../../utils/otp";
+import { AuthUser } from "../../types/auth.types";
 import { User } from "./user.entity";
 import {
   LoginAuthResult,
@@ -373,6 +375,58 @@ export async function resendLoginOtp(
     const message = e instanceof Error ? e.message : String(e);
     return err(
       appError(`Failed to resend login OTP: ${message}`, 500, "INTERNAL_ERROR"),
+    );
+  }
+}
+
+export async function refreshUserSession(
+  refreshToken: string,
+): Promise<Result<{ user: PublicUser; tokens: ReturnType<typeof generateAuthTokens> }, AppError>> {
+  try {
+    const payload = jwt.verify(
+      refreshToken,
+      config.jwt.refreshSecret,
+    ) as TokenPayload;
+
+    const repoResult = getUserRepo();
+    if (repoResult.isErr()) {
+      return err(repoResult.error);
+    }
+
+    const user = await repoResult.value.findOne({ where: { id: payload.sub } });
+    if (!user || !user.isActive) {
+      return err(
+        appError("Invalid or expired token", 401, "UNAUTHORIZED"),
+      );
+    }
+
+    const tokens = generateAuthTokens(user.id, user.email);
+    return ok({ user: toPublicUser(user), tokens });
+  } catch {
+    return err(appError("Invalid or expired token", 401, "UNAUTHORIZED"));
+  }
+}
+
+export async function getCurrentUser(
+  authUser: AuthUser,
+): Promise<Result<PublicUser, AppError>> {
+  const repoResult = getUserRepo();
+  if (repoResult.isErr()) {
+    return err(repoResult.error);
+  }
+
+  const repo = repoResult.value;
+
+  try {
+    const user = await repo.findOne({ where: { id: authUser.id } });
+    if (!user) {
+      return err(appError("User not found", 404, "INTERNAL_ERROR"));
+    }
+    return ok(toPublicUser(user));
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return err(
+      appError(`Failed to get current user: ${message}`, 500, "INTERNAL_ERROR"),
     );
   }
 }

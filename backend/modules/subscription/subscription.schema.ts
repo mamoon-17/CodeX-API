@@ -8,3 +8,7 @@ export const checkoutSchema = z.object({
     errorMap: () => ({ message: "Invalid plan selected" }),
   }),
 });
+
+export const confirmSchema = z.object({
+  sessionId: z.string().min(1, "Checkout session ID is required"),
+});

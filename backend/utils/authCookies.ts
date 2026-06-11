@@ -25,7 +25,7 @@ function parseExpiryToMs(expiry: string): number {
 function authCookieOptions(maxAge: number): CookieOptions {
   return {
     httpOnly: true,
-    sameSite: "strict",
+    sameSite: "lax",
     maxAge,
     path: "/",
   };

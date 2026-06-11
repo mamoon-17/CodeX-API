@@ -53,12 +53,16 @@ export async function createCheckoutSession(
 ): Promise<Result<string, AppError>> {
   try {
     const stripe = getStripe();
+    const successUrl = config.stripe.successUrl.includes("{CHECKOUT_SESSION_ID}")
+      ? config.stripe.successUrl
+      : `${config.stripe.successUrl}${config.stripe.successUrl.includes("?") ? "&" : "?"}session_id={CHECKOUT_SESSION_ID}`;
+
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerId,
       line_items: [{ price: priceId, quantity: 1 }],
       allow_promotion_codes: true,
-      success_url: config.stripe.successUrl,
+      success_url: successUrl,
       cancel_url: config.stripe.cancelUrl,
       client_reference_id: user.id,
       metadata: {
@@ -93,6 +97,21 @@ export function constructWebhookEvent(
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return err(appError(`Webhook signature verification failed: ${message}`, 400, "VALIDATION_ERROR"));
+  }
+}
+
+export async function retrieveCheckoutSession(
+  sessionId: string,
+): Promise<Result<Stripe.Checkout.Session, AppError>> {
+  try {
+    const stripe = getStripe();
+    const session = await stripe.checkout.sessions.retrieve(sessionId, {
+      expand: ["subscription"],
+    });
+    return ok(session);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return err(stripeError(`Failed to retrieve checkout session: ${message}`));
   }
 }
 

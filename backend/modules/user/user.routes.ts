@@ -1,7 +1,10 @@
 import { Router } from "express";
+import { optionalAuthenticate } from "../../middleware/optionalAuthenticate";
 import { validateBody } from "../../middleware/validate";
 import {
+  getMeHandler,
   loginHandler,
+  refreshSessionHandler,
   resendLoginOtpHandler,
   resendOtpHandler,
   signupHandler,
@@ -31,5 +34,7 @@ router.post(
   validateBody(resendOtpSchema),
   resendLoginOtpHandler,
 );
+router.post("/refresh", refreshSessionHandler);
+router.get("/me", optionalAuthenticate, getMeHandler);
 
 export default router;

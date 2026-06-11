@@ -1,12 +1,13 @@
 import { Request, Response, NextFunction } from "express";
 import { toHttpError } from "../../utils/appError";
 import {
+  confirmCheckoutSession,
   createCheckout,
   getSubscriptionStatus,
   handleStripeWebhook,
   listPlans,
 } from "./subscription.service";
-import { CheckoutInput } from "./subscription.types";
+import { CheckoutInput, ConfirmCheckoutInput } from "./subscription.types";
 
 export function listPlansHandler(
   _req: Request,
@@ -27,6 +28,26 @@ export async function createCheckoutHandler(
       res.status(200).json({
         message: "Checkout session created.",
         checkoutUrl,
+      }),
+    (error) => next(toHttpError(error)),
+  );
+}
+
+export async function confirmCheckoutHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const result = await confirmCheckoutSession(
+    req.body as ConfirmCheckoutInput,
+    req.user,
+  );
+
+  result.match(
+    (status) =>
+      res.status(200).json({
+        message: "Subscription confirmed.",
+        ...status,
       }),
     (error) => next(toHttpError(error)),
   );

@@ -1,14 +1,17 @@
 import { Request, Response, NextFunction } from "express";
 import { setAuthCookies } from "../../utils/authCookies";
-import { toHttpError } from "../../utils/appError";
+import { appError, toHttpError } from "../../utils/appError";
 import {
+  getCurrentUser,
   loginUser,
+  refreshUserSession,
   resendLoginOtp,
   resendOtp,
   signupUser,
   verifyLoginOtp,
   verifyOtp,
 } from "./user.service";
+import { REFRESH_TOKEN_COOKIE } from "../../utils/authCookies";
 import {
   LoginInput,
   ResendOtpInput,
@@ -98,6 +101,47 @@ export async function verifyLoginOtpHandler(
         user,
       });
     },
+    (error) => next(toHttpError(error)),
+  );
+}
+
+export async function refreshSessionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const refreshToken = req.cookies?.[REFRESH_TOKEN_COOKIE];
+
+  if (!refreshToken) {
+    res.status(200).json({ user: null });
+    return;
+  }
+
+  const result = await refreshUserSession(refreshToken);
+
+  result.match(
+    ({ user, tokens }) => {
+      setAuthCookies(res, tokens);
+      res.status(200).json({ user });
+    },
+    (error) => next(toHttpError(error)),
+  );
+}
+
+export async function getMeHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  if (!req.user) {
+    res.status(200).json({ user: null });
+    return;
+  }
+
+  const result = await getCurrentUser(req.user);
+
+  result.match(
+    (user) => res.status(200).json({ user }),
     (error) => next(toHttpError(error)),
   );
 }
