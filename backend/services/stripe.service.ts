@@ -57,6 +57,7 @@ export async function createCheckoutSession(
       mode: "subscription",
       customer: customerId,
       line_items: [{ price: priceId, quantity: 1 }],
+      allow_promotion_codes: true,
       success_url: config.stripe.successUrl,
       cancel_url: config.stripe.cancelUrl,
       client_reference_id: user.id,
