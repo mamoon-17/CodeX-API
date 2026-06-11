@@ -6,9 +6,12 @@ import { getDataSource } from "../../datasource";
 import { sendOtpEmail } from "../../services/email.service";
 import { AppError } from "../../types/appError.types";
 import { appError } from "../../utils/appError";
+import { generateAuthTokens } from "../../utils/jwt";
 import { generateOtp, hashOtp, isOtpMatch } from "../../utils/otp";
 import { User } from "./user.entity";
 import {
+  LoginAuthResult,
+  LoginInput,
   PublicUser,
   ResendOtpInput,
   SignupInput,
@@ -19,9 +22,7 @@ function getUserRepo(): Result<Repository<User>, AppError> {
   try {
     const ds = getDataSource();
     if (!ds.isInitialized) {
-      return err(
-        appError("Database not initialized", 500, "INTERNAL_ERROR"),
-      );
+      return err(appError("Database not initialized", 500, "INTERNAL_ERROR"));
     }
     return ok(ds.getRepository(User));
   } catch (e) {
@@ -49,9 +50,7 @@ async function sendOtpToUser(
 ): Promise<Result<void, AppError>> {
   const emailResult = await sendOtpEmail(user.email, otp);
   if (emailResult.isErr()) {
-    return err(
-      appError(emailResult.error, 500, "INTERNAL_ERROR"),
-    );
+    return err(appError(emailResult.error, 500, "INTERNAL_ERROR"));
   }
   return ok(undefined);
 }
@@ -80,9 +79,7 @@ export async function signupUser(
           ),
         );
       }
-      return err(
-        appError("Email already registered", 409, "EMAIL_EXISTS"),
-      );
+      return err(appError("Email already registered", 409, "EMAIL_EXISTS"));
     }
 
     const otp = generateOtp();
@@ -130,15 +127,11 @@ export async function verifyOtp(
     const user = await repo.findOne({ where: { email } });
 
     if (!user) {
-      return err(
-        appError("Invalid email or OTP", 400, "INVALID_OTP"),
-      );
+      return err(appError("Invalid email or OTP", 400, "INVALID_OTP"));
     }
 
     if (user.isActive) {
-      return err(
-        appError("Account is already active", 400, "ALREADY_ACTIVE"),
-      );
+      return err(appError("Account is already active", 400, "ALREADY_ACTIVE"));
     }
 
     if (!user.otpHash || !user.otpExpiresAt) {
@@ -152,9 +145,7 @@ export async function verifyOtp(
     }
 
     if (!isOtpMatch(otp, user.otpHash)) {
-      return err(
-        appError("Invalid email or OTP", 400, "INVALID_OTP"),
-      );
+      return err(appError("Invalid email or OTP", 400, "INVALID_OTP"));
     }
 
     user.isActive = true;
@@ -193,9 +184,7 @@ export async function resendOtp(
     }
 
     if (user.isActive) {
-      return err(
-        appError("Account is already active", 400, "ALREADY_ACTIVE"),
-      );
+      return err(appError("Account is already active", 400, "ALREADY_ACTIVE"));
     }
 
     const otp = generateOtp();
@@ -214,6 +203,176 @@ export async function resendOtp(
     const message = e instanceof Error ? e.message : String(e);
     return err(
       appError(`Failed to resend OTP: ${message}`, 500, "INTERNAL_ERROR"),
+    );
+  }
+}
+
+export async function loginUser(
+  input: LoginInput,
+): Promise<Result<PublicUser, AppError>> {
+  const { email, password } = input;
+
+  const repoResult = getUserRepo();
+  if (repoResult.isErr()) {
+    return err(repoResult.error);
+  }
+
+  const repo = repoResult.value;
+
+  try {
+    const user = await repo.findOne({ where: { email } });
+    if (!user || !user.isActive) {
+      return err(
+        appError("Invalid email or password", 401, "INVALID_CREDENTIALS"),
+      );
+    }
+
+    const passwordMatch = await bcrypt.compare(password, user.password);
+    if (!passwordMatch) {
+      return err(
+        appError("Invalid email or password", 401, "INVALID_CREDENTIALS"),
+      );
+    }
+
+    const otp = generateOtp();
+    user.otpHash = hashOtp(otp);
+    user.otpExpiresAt = createOtpExpiry();
+    const saved = await repo.save(user);
+
+    const sendResult = await sendOtpToUser(saved, otp);
+    if (sendResult.isErr()) {
+      saved.otpHash = null;
+      saved.otpExpiresAt = null;
+      await repo.save(saved);
+      return err(sendResult.error);
+    }
+
+    return ok(toPublicUser(saved));
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return err(appError(`Failed to login: ${message}`, 500, "INTERNAL_ERROR"));
+  }
+}
+
+export async function verifyLoginOtp(
+  input: VerifyOtpInput,
+): Promise<Result<LoginAuthResult, AppError>> {
+  const { email, otp } = input;
+
+  const repoResult = getUserRepo();
+  if (repoResult.isErr()) {
+    return err(repoResult.error);
+  }
+
+  const repo = repoResult.value;
+
+  try {
+    const user = await repo.findOne({ where: { email } });
+
+    if (!user) {
+      return err(appError("Invalid email or OTP", 400, "INVALID_OTP"));
+    }
+
+    if (!user.isActive) {
+      return err(
+        appError(
+          "Complete account verification before logging in",
+          400,
+          "PENDING_VERIFICATION",
+        ),
+      );
+    }
+
+    if (!user.otpHash || !user.otpExpiresAt) {
+      return err(
+        appError("OTP already used or not pending", 400, "OTP_ALREADY_USED"),
+      );
+    }
+
+    if (user.otpExpiresAt < new Date()) {
+      return err(appError("OTP has expired", 400, "OTP_EXPIRED"));
+    }
+
+    if (!isOtpMatch(otp, user.otpHash)) {
+      return err(appError("Invalid email or OTP", 400, "INVALID_OTP"));
+    }
+
+    user.otpHash = null;
+    user.otpExpiresAt = null;
+
+    const saved = await repo.save(user);
+    const tokens = generateAuthTokens(saved.id, saved.email);
+
+    return ok({ user: toPublicUser(saved), tokens });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return err(
+      appError(`Failed to verify login OTP: ${message}`, 500, "INTERNAL_ERROR"),
+    );
+  }
+}
+
+export async function resendLoginOtp(
+  input: ResendOtpInput,
+): Promise<Result<void, AppError>> {
+  const { email } = input;
+
+  const repoResult = getUserRepo();
+  if (repoResult.isErr()) {
+    return err(repoResult.error);
+  }
+
+  const repo = repoResult.value;
+
+  try {
+    const user = await repo.findOne({ where: { email } });
+
+    if (!user) {
+      return err(
+        appError(
+          "No pending login verification for this email",
+          400,
+          "INVALID_OTP",
+        ),
+      );
+    }
+
+    if (!user.isActive) {
+      return err(
+        appError(
+          "Complete account verification before logging in",
+          400,
+          "PENDING_VERIFICATION",
+        ),
+      );
+    }
+
+    if (!user.otpHash || !user.otpExpiresAt) {
+      return err(
+        appError(
+          "No pending login verification. Please log in with your password.",
+          400,
+          "OTP_ALREADY_USED",
+        ),
+      );
+    }
+
+    const otp = generateOtp();
+    user.otpHash = hashOtp(otp);
+    user.otpExpiresAt = createOtpExpiry();
+
+    const saved = await repo.save(user);
+
+    const sendResult = await sendOtpToUser(saved, otp);
+    if (sendResult.isErr()) {
+      return err(sendResult.error);
+    }
+
+    return ok(undefined);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return err(
+      appError(`Failed to resend login OTP: ${message}`, 500, "INTERNAL_ERROR"),
     );
   }
 }

@@ -1,4 +1,14 @@
-import { AppError, AppErrorCode } from "../types/appError.types";
+import {
+  APP_ERROR_CODES,
+  AppError,
+  AppErrorCode,
+} from "../types/appError.types";
+
+const errorCodeSet = new Set<string>(APP_ERROR_CODES);
+
+export function isAppErrorCode(code: unknown): code is AppErrorCode {
+  return typeof code === "string" && errorCodeSet.has(code);
+}
 
 export function appError(
   message: string,
@@ -21,6 +31,6 @@ export function isHttpError(err: unknown): err is HttpError {
   return (
     err instanceof Error &&
     typeof (err as HttpError).statusCode === "number" &&
-    typeof (err as HttpError).code === "string"
+    isAppErrorCode((err as HttpError).code)
   );
 }

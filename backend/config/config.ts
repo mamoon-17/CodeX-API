@@ -26,4 +26,10 @@ export const config = {
     pass: process.env.SMTP_PASS ?? "",
     from: process.env.SMTP_FROM ?? "noreply@codex.app",
   },
+  jwt: {
+    accessSecret: requireEnv("JWT_ACCESS_SECRET"),
+    refreshSecret: requireEnv("JWT_REFRESH_SECRET"),
+    accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN ?? "15m",
+    refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? "7d",
+  },
 };

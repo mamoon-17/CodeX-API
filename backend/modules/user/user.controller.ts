@@ -1,7 +1,16 @@
 import { Request, Response, NextFunction } from "express";
+import { setAuthCookies } from "../../utils/authCookies";
 import { toHttpError } from "../../utils/appError";
-import { resendOtp, signupUser, verifyOtp } from "./user.service";
 import {
+  loginUser,
+  resendLoginOtp,
+  resendOtp,
+  signupUser,
+  verifyLoginOtp,
+  verifyOtp,
+} from "./user.service";
+import {
+  LoginInput,
   ResendOtpInput,
   SignupInput,
   VerifyOtpInput,
@@ -52,6 +61,58 @@ export async function resendOtpHandler(
     () =>
       res.status(200).json({
         message: "A new OTP has been sent to your email.",
+      }),
+    (error) => next(toHttpError(error)),
+  );
+}
+
+export async function loginHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const result = await loginUser(req.body as LoginInput);
+
+  result.match(
+    (user) =>
+      res.status(200).json({
+        message: "OTP sent to your email. Please verify to complete login.",
+        user,
+      }),
+    (error) => next(toHttpError(error)),
+  );
+}
+
+export async function verifyLoginOtpHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const result = await verifyLoginOtp(req.body as VerifyOtpInput);
+
+  result.match(
+    ({ user, tokens }) => {
+      setAuthCookies(res, tokens);
+      res.status(200).json({
+        message: "Login successful.",
+        user,
+      });
+    },
+    (error) => next(toHttpError(error)),
+  );
+}
+
+export async function resendLoginOtpHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const result = await resendLoginOtp(req.body as ResendOtpInput);
+
+  result.match(
+    () =>
+      res.status(200).json({
+        message: "A new login OTP has been sent to your email.",
       }),
     (error) => next(toHttpError(error)),
   );
