@@ -32,4 +32,11 @@ export const config = {
     accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN ?? "15m",
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? "7d",
   },
+  stripe: {
+    secretKey: requireEnv("STRIPE_SECRET_KEY"),
+    webhookSecret: requireEnv("STRIPE_WEBHOOK_SECRET"),
+    successUrl: requireEnv("STRIPE_SUCCESS_URL"),
+    cancelUrl: requireEnv("STRIPE_CANCEL_URL"),
+    publishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? "",
+  },
 };

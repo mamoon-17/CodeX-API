@@ -23,6 +23,7 @@
     "nodemailer": "^7.0.5",
     "pg": "^8.16.3",
     "reflect-metadata": "^0.2.2",
+    "stripe": "^17.7.0",
     "typeorm": "^0.3.25",
     "zod": "^3.25.76"
   },

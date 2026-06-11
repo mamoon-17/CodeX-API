@@ -22,4 +22,19 @@ export class User {
 
   @Column({ type: "timestamp", nullable: true })
   otpExpiresAt!: Date | null;
+
+  @Column({ type: "varchar", nullable: true })
+  stripeCustomerId!: string | null;
+
+  @Column({ type: "varchar", nullable: true })
+  stripeSubscriptionId!: string | null;
+
+  @Column({ type: "varchar", nullable: true })
+  stripePriceId!: string | null;
+
+  @Column({ type: "varchar", default: "inactive" })
+  subscriptionStatus!: string;
+
+  @Column({ type: "timestamp", nullable: true })
+  subscriptionCurrentPeriodEnd!: Date | null;
 }
